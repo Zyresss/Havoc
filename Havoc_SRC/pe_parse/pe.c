@@ -1,6 +1,7 @@
 #include <Windows.h>
 #include <stdio.h>
 #include <stddef.h>
+#include "pe.h"
 
 static BOOL range_is_valid(DWORD file_size, DWORD offset, size_t length)
 {
@@ -41,7 +42,7 @@ static BOOL are_pe_alignments_valid(const IMAGE_OPTIONAL_HEADER64 *optional_head
     return file_alignment == section_alignment;
 }
 
-static BOOL rva_to_file_offset(
+BOOL pe_rva_to_file_offset(
     DWORD FileSize,
     const IMAGE_OPTIONAL_HEADER64 *OptionalHeader,
     const IMAGE_SECTION_HEADER *Sections,
@@ -439,7 +440,7 @@ BOOL parse_sections(
 
     DWORD entry_point_file_offset;
     if(pNtHeaders->OptionalHeader.AddressOfEntryPoint != 0){
-        if(!rva_to_file_offset(
+        if(!pe_rva_to_file_offset(
             FileSize,
             &pNtHeaders->OptionalHeader,
             pSectionHeader,
