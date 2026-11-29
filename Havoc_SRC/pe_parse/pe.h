@@ -4,6 +4,14 @@
 
 #include <stddef.h>
 
+BOOL read_file_into_memory(LPCSTR file_path, BYTE **Buffer, DWORD *FileSize);
+
+BOOL parse_dos_file(PBYTE Buffer, DWORD FileSize);
+
+BOOL parse_nt_headers(PBYTE Buffer, DWORD FileSize);
+
+BOOL parse_sections(PBYTE Buffer, DWORD FileSize);
+
 BOOL pe_rva_to_file_offset(
     DWORD FileSize,
     const IMAGE_OPTIONAL_HEADER64 *OptionalHeader,
