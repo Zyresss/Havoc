@@ -1,6 +1,65 @@
 #include "pe.h"
 #include <stdio.h>
 #include <string.h>
+#define MAX_IMPORT_DLL_NAME 512
+
+static BOOL read_ascii_string_rva(
+    const BYTE *FileBuffer,
+    DWORD FileSize,
+    const IMAGE_OPTIONAL_HEADER64 *OptionalHeader,
+    const IMAGE_SECTION_HEADER *Sections,
+    WORD NumberOfSections,
+    DWORD StringRva,
+    char *Output,
+    size_t OutputCapacity)
+{
+
+    if (FileBuffer == NULL || OptionalHeader == NULL ||
+        Sections == NULL || Output == NULL || OutputCapacity == 0)
+    {
+        return FALSE;
+    }
+
+    Output[0] = '\0'; // Initialize output to empty string
+    for (size_t i = 0; i < OutputCapacity; ++i)
+    {
+        ULONGLONG current_rva = (ULONGLONG)StringRva + i;
+        DWORD file_offset;
+        BYTE character;
+
+        if (current_rva > MAXDWORD || !pe_rva_to_file_offset(
+                                           FileSize,
+                                           OptionalHeader,
+                                           Sections,
+                                           NumberOfSections,
+                                           (DWORD)current_rva,
+                                           // 1 for comfirming the byte is present
+                                           1,
+                                           &file_offset))
+        {
+            return FALSE;
+        }
+
+        character = FileBuffer[file_offset];
+
+        if (character == '\0')
+        {
+            Output[i] = '\0';
+            return TRUE;
+        }
+
+        // reject none ascii dll names
+        if (character > 0x7F)
+        {
+            return FALSE;
+        }
+
+        Output[i] = (char)character;
+    }
+
+    Output[OutputCapacity - 1] = '\0';
+    return FALSE;
+}
 
 BOOL pe_parse_imports(
     const BYTE *FileBuffer,
@@ -86,13 +145,28 @@ BOOL pe_parse_imports(
             break;
         }
 
+        char dll_name[MAX_IMPORT_DLL_NAME];
+        if (descriptor.Name == 0 || !read_ascii_string_rva(
+                                        FileBuffer,
+                                        FileSize,
+                                        OptionalHeader,
+                                        Sections,
+                                        NumberOfSections,
+                                        descriptor.Name,
+                                        dll_name,
+                                        sizeof(dll_name)))
+        {
+            printf("Invalid or unterminated DLL name in import descriptor %zu.\n", i + 1);
+            return FALSE;
+        }
+
         printf("Import Descriptor %zu:\n", i + 1);
-        printf("    DLL name RVA:       0x%X\n", descriptor.Name);
+        printf("    DLL name:           %s\n", dll_name);
         printf("    Original thunk RVA: 0x%X\n", descriptor.OriginalFirstThunk);
         printf("    First thunk RVA:    0x%X\n", descriptor.FirstThunk);
     }
 
-    if( !found_terminator)
+    if (!found_terminator)
     {
         printf("No terminating import descriptor found.\n");
         return FALSE;
