@@ -2,6 +2,53 @@
 #include <stdio.h>
 #include <string.h>
 #define MAX_IMPORT_DLL_NAME 512
+#define MAX_IMPORT_THUNKS 65536
+
+static BOOL print_import_thunks(
+    const BYTE *FileBuffer,
+    DWORD FileSize,
+    const IMAGE_OPTIONAL_HEADER64 *OptionalHeader,
+    const IMAGE_SECTION_HEADER *Sections,
+    WORD NumberOfSections,
+    DWORD ThunkTableRva
+) {
+    for(size_t i = 0 ; i < MAX_IMPORT_THUNKS; ++i){
+        ULONGLONG entry_rva = (ULONGLONG)ThunkTableRva + i * sizeof(ULONGLONG);
+        DWORD entry_offset;
+        ULONGLONG thunk_value;
+
+        if(entry_rva > MAXDWORD || 
+            !pe_rva_to_file_offset(
+                FileSize,
+                OptionalHeader,
+                Sections,
+                NumberOfSections,
+                (DWORD)entry_rva,
+                sizeof(ULONGLONG),
+                &entry_offset
+            )
+        ) {
+            printf("Thunk table is invalid or has no terminating entry.\n");
+            return FALSE;
+        }
+
+        memcpy(&thunk_value, FileBuffer + entry_offset, sizeof(ULONGLONG));
+
+        if(thunk_value == 0){
+            // terminating entry
+            return TRUE;
+        }
+
+        if(IMAGE_SNAP_BY_ORDINAL64(thunk_value)) {
+            printf("    Import by ordinal: %u\n", (unsigned)IMAGE_ORDINAL64(thunk_value));
+        } else {
+            printf("    Import by name RVA: 0x%llX\n", thunk_value);
+        }
+    }
+
+    printf("Thunk table exceeds the parser's entry limit.\n");
+    return FALSE;
+}
 
 static BOOL read_ascii_string_rva(
     const BYTE *FileBuffer,
@@ -157,6 +204,26 @@ BOOL pe_parse_imports(
                                         sizeof(dll_name)))
         {
             printf("Invalid or unterminated DLL name in import descriptor %zu.\n", i + 1);
+            return FALSE;
+        }
+
+        DWORD lookup_table_rva = descriptor.OriginalFirstThunk;
+
+        if(lookup_table_rva == 0) {
+            lookup_table_rva = descriptor.FirstThunk;
+        }
+
+        if(lookup_table_rva == 0 || 
+            !print_import_thunks(
+                FileBuffer,
+                FileSize,
+                OptionalHeader,
+                Sections,
+                NumberOfSections,
+                lookup_table_rva
+            )
+        ) {
+            printf("Failed to parse import thunks for descriptor %zu.\n", i + 1);
             return FALSE;
         }
 
